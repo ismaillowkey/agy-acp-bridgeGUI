@@ -5,8 +5,8 @@
         Icon="app.ico"
         Height="860"
         Width="920"
-        MinHeight="760"
-        MinWidth="780"
+        MinHeight="480"
+        MinWidth="680"
         Background="#F1F5F9"
         Foreground="#0F172A"
         WindowStartupLocation="CenterScreen"
@@ -128,15 +128,16 @@
             </DockPanel>
         </Border>
 
-        <Grid Margin="10">
-            <Grid.RowDefinitions>
-                <RowDefinition Height="Auto" />
-                <RowDefinition Height="Auto" />
-                <RowDefinition Height="Auto" />
-                <RowDefinition Height="Auto" />
-                <RowDefinition Height="Auto" />
-                <RowDefinition Height="*" MinHeight="72" />
-            </Grid.RowDefinitions>
+        <ScrollViewer x:Name="MainScrollViewer" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+            <Grid Margin="10" MinHeight="{Binding ViewportHeight, ElementName=MainScrollViewer}">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" MinHeight="120" />
+                </Grid.RowDefinitions>
 
             <!-- Header & Controls -->
             <Border Grid.Row="0" Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="8" Padding="14,8" Margin="0,0,0,6">
@@ -321,5 +322,6 @@
                 </Grid>
             </Border>
         </Grid>
+        </ScrollViewer>
     </DockPanel>
 </Window>

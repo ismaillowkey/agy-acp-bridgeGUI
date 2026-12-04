@@ -2,12 +2,13 @@
 ; Default Language: English (with Indonesian language option)
 
 !include "MUI2.nsh"
+!include "LogicLib.nsh"
 
 !define PRODUCT_NAME "Antigravity ACP Bridge"
 !ifndef PRODUCT_VERSION
-  !define PRODUCT_VERSION "0.3.5"
+  !define PRODUCT_VERSION "0.3.7"
 !endif
-!define PRODUCT_PUBLISHER "AgyAcpBridge"
+!define PRODUCT_PUBLISHER "Ismail Lowkey"
 !define PRODUCT_EXE "AgyAcpBridge.exe"
 !define PRODUCT_UNINST_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\AgyAcpBridge"
 !define SOURCE_DIR "src\bin\Release\net472"
@@ -19,10 +20,14 @@ InstallDirRegKey HKLM "Software\AgyAcpBridge" "Install_Dir"
 RequestExecutionLevel admin
 SetCompressor /SOLID lzma
 
-; Show language selection dialog with English as default
+; Show language selection dialog with English as default and remember choice for uninstaller
 !define MUI_ICON "src\app.ico"
 !define MUI_UNICON "src\app.ico"
 !define MUI_LANGDLL_ALLLANGUAGES
+!define MUI_LANGDLL_ALWAYSSHOW
+!define MUI_LANGDLL_REGISTRY_ROOT "HKLM"
+!define MUI_LANGDLL_REGISTRY_KEY "Software\AgyAcpBridge"
+!define MUI_LANGDLL_REGISTRY_VALUENAME "Installer Language"
 !define MUI_ABORTWARNING
 
 ; Welcome and Finish pages
@@ -42,11 +47,11 @@ SetCompressor /SOLID lzma
 !insertmacro MUI_LANGUAGE "Indonesian"
 
 ; Localized Strings
-LangString MSG_RUNNING_APP ${LANG_ENGLISH} "${PRODUCT_NAME} is currently running. Please close it before continuing installation."
-LangString MSG_RUNNING_APP ${LANG_INDONESIAN} "${PRODUCT_NAME} sedang berjalan. Harap tutup aplikasi terlebih dahulu sebelum melanjutkan instalasi."
+LangString MSG_RUNNING_APP ${LANG_ENGLISH} "${PRODUCT_NAME} is currently running.$\r$\nClick Yes to close it automatically and continue installation, or No to cancel."
+LangString MSG_RUNNING_APP ${LANG_INDONESIAN} "${PRODUCT_NAME} sedang berjalan.$\r$\nKlik Yes untuk menutupnya secara otomatis dan melanjutkan instalasi, atau No untuk membatalkan."
 
-LangString MSG_RUNNING_UNINST ${LANG_ENGLISH} "${PRODUCT_NAME} is currently running. Please close it before uninstalling."
-LangString MSG_RUNNING_UNINST ${LANG_INDONESIAN} "${PRODUCT_NAME} sedang berjalan. Harap tutup aplikasi terlebih dahulu sebelum menghapus instalasi."
+LangString MSG_RUNNING_UNINST ${LANG_ENGLISH} "${PRODUCT_NAME} is currently running.$\r$\nClick Yes to close it automatically and continue uninstalling, or No to cancel."
+LangString MSG_RUNNING_UNINST ${LANG_INDONESIAN} "${PRODUCT_NAME} sedang berjalan.$\r$\nKlik Yes untuk menutupnya secara otomatis dan melanjutkan penghapusan instalasi, atau No untuk membatalkan."
 
 LangString DESC_SHORTCUT_UNINST ${LANG_ENGLISH} "Uninstall AGY AP Bridge GUI"
 LangString DESC_SHORTCUT_UNINST ${LANG_INDONESIAN} "Hapus Instalasi AGY AP Bridge GUI"
@@ -54,10 +59,34 @@ LangString DESC_SHORTCUT_UNINST ${LANG_INDONESIAN} "Hapus Instalasi AGY AP Bridg
 Function .onInit
     ; Language Selection Dialog (English default)
     !insertmacro MUI_LANGDLL_DISPLAY
+
+    ; Detect if application is currently running and ask to close before installing/upgrading
+    nsExec::Exec '"$SYSDIR\cmd.exe" /C tasklist /FI "IMAGENAME eq ${PRODUCT_EXE}" /NH | find /I "${PRODUCT_EXE}" >nul'
+    Pop $0
+    ${If} $0 == 0
+        MessageBox MB_YESNO|MB_ICONQUESTION "$(MSG_RUNNING_APP)" IDYES close_app_inst
+        Abort
+        close_app_inst:
+        nsExec::Exec '"$SYSDIR\taskkill.exe" /F /T /IM "${PRODUCT_EXE}"'
+        Pop $0
+        Sleep 500
+    ${EndIf}
 FunctionEnd
 
 Function un.onInit
     !insertmacro MUI_UNGETLANGUAGE
+
+    ; Detect if application is currently running and ask to close before uninstalling
+    nsExec::Exec '"$SYSDIR\cmd.exe" /C tasklist /FI "IMAGENAME eq ${PRODUCT_EXE}" /NH | find /I "${PRODUCT_EXE}" >nul'
+    Pop $0
+    ${If} $0 == 0
+        MessageBox MB_YESNO|MB_ICONQUESTION "$(MSG_RUNNING_UNINST)" IDYES close_app_uninst
+        Abort
+        close_app_uninst:
+        nsExec::Exec '"$SYSDIR\taskkill.exe" /F /T /IM "${PRODUCT_EXE}"'
+        Pop $0
+        Sleep 500
+    ${EndIf}
 FunctionEnd
 
 Section "MainSection" SEC01
@@ -86,6 +115,13 @@ Section "MainSection" SEC01
 SectionEnd
 
 Section "Uninstall"
+    ; Terminate any running app or bundled Python processes inside install dir before deleting files
+    nsExec::Exec '"$SYSDIR\taskkill.exe" /F /T /IM "${PRODUCT_EXE}"'
+    Pop $0
+    nsExec::Exec `powershell.exe -NoProfile -WindowStyle Hidden -Command "$$inst = '$INSTDIR'; Get-CimInstance Win32_Process | Where-Object { $$_.Name -eq 'python.exe' -and $$_.ExecutablePath -and $$_.ExecutablePath.StartsWith($$inst, [System.StringComparison]::OrdinalIgnoreCase) } | ForEach-Object { Stop-Process -Id $$_.ProcessId -Force -ErrorAction SilentlyContinue }"`
+    Pop $0
+    Sleep 500
+
     Delete "$DESKTOP\AGY AP Bridge GUI.lnk"
     Delete "$SMPROGRAMS\Ismail Lowkey\AGY AP Bridge GUI\AGY AP Bridge GUI.lnk"
     Delete "$SMPROGRAMS\Ismail Lowkey\AGY AP Bridge GUI\$(DESC_SHORTCUT_UNINST).lnk"

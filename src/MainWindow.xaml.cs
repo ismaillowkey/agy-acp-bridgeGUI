@@ -7,6 +7,7 @@ using System.IO.Compression;
 using System.Net;
 using System.Net.Http;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
@@ -64,6 +65,7 @@ namespace AgyAcpBridge
         public MainWindow()
         {
             InitializeComponent();
+            ClampWindowSizeToWorkArea();
             Title = "Antigravity ACP Bridge v" + AppVersion;
             HeaderTitleText.Text = "Antigravity ACP Bridge v" + AppVersion;
             BottomStatusText.Text = "Antigravity ACP Bridge v" + AppVersion;
@@ -73,6 +75,87 @@ namespace AgyAcpBridge
             _pythonExe = Path.Combine(_appDir, "portable", "python", "python.exe");
             InitializeTrayIcon();
             InitializeGuiUpdateTimer();
+        }
+
+        /// <summary>
+        /// Clamps the initial window size against the primary desktop work area so it never starts off-screen.
+        /// </summary>
+        private void ClampWindowSizeToWorkArea()
+        {
+            ApplyWorkAreaClamp(SystemParameters.WorkArea, recenterWindow: false);
+        }
+
+        /// <summary>
+        /// Clamps and recenters the window on the active monitor work area (supports multi-monitor and custom DPI scaling such as 150%).
+        /// </summary>
+        private void ClampWindowSizeToCurrentScreen()
+        {
+            try
+            {
+                PresentationSource source = PresentationSource.FromVisual(this);
+                if (source == null || source.CompositionTarget == null)
+                {
+                    return;
+                }
+
+                IntPtr hwnd = new System.Windows.Interop.WindowInteropHelper(this).Handle;
+                Drawing.Rectangle pixelArea = Forms.Screen.FromHandle(hwnd).WorkingArea;
+
+                Matrix toDip = source.CompositionTarget.TransformFromDevice;
+                Point topLeft = toDip.Transform(new Point(pixelArea.Left, pixelArea.Top));
+                Point bottomRight = toDip.Transform(new Point(pixelArea.Right, pixelArea.Bottom));
+                Rect dipWorkArea = new Rect(topLeft, bottomRight);
+
+                ApplyWorkAreaClamp(dipWorkArea, recenterWindow: true);
+            }
+            catch
+            {
+                // Keep primary work area sizing if monitor info is unavailable
+            }
+        }
+
+        /// <summary>
+        /// Ensures window width and height stay within the given DIP work area, shrinking MinWidth/MinHeight if needed.
+        /// </summary>
+        private void ApplyWorkAreaClamp(Rect workArea, bool recenterWindow)
+        {
+            double maxAllowedWidth = workArea.Width - 20;
+            double maxAllowedHeight = workArea.Height - 20;
+            bool wasResized = false;
+
+            if (maxAllowedWidth > 0 && Width > maxAllowedWidth)
+            {
+                if (maxAllowedWidth < MinWidth)
+                {
+                    MinWidth = maxAllowedWidth;
+                }
+                Width = maxAllowedWidth;
+                wasResized = true;
+            }
+
+            if (maxAllowedHeight > 0 && Height > maxAllowedHeight)
+            {
+                if (maxAllowedHeight < MinHeight)
+                {
+                    MinHeight = maxAllowedHeight;
+                }
+                Height = maxAllowedHeight;
+                wasResized = true;
+            }
+
+            if (recenterWindow)
+            {
+                bool outOfBounds = Left < workArea.Left ||
+                                   Top < workArea.Top ||
+                                   (Left + Width) > workArea.Right ||
+                                   (Top + Height) > workArea.Bottom;
+
+                if (wasResized || outOfBounds)
+                {
+                    Left = workArea.Left + Math.Max(0, (workArea.Width - Width) / 2.0);
+                    Top = workArea.Top + Math.Max(0, (workArea.Height - Height) / 2.0);
+                }
+            }
         }
 
         private void InitializeGuiUpdateTimer()
@@ -207,6 +290,7 @@ namespace AgyAcpBridge
 
         private async void Window_Loaded(object sender, RoutedEventArgs e)
         {
+            ClampWindowSizeToCurrentScreen();
             if (_guiUpdateTimer != null && !_guiUpdateTimer.IsEnabled)
             {
                 _guiUpdateTimer.Start();
@@ -549,12 +633,12 @@ namespace AgyAcpBridge
 
         private void CopyBaseUrl_Click(object sender, RoutedEventArgs e)
         {
-            Clipboard.SetText(BaseUrlBox.Text);
+            CopyWithFeedback(BaseUrlBox.Text, sender as Button, "OpenAI Base URL");
         }
 
         private void CopyAdminUrl_Click(object sender, RoutedEventArgs e)
         {
-            Clipboard.SetText(AdminUrlBox.Text);
+            CopyWithFeedback(AdminUrlBox.Text, sender as Button, "Admin Panel URL");
         }
 
         private void CopyModelId_Click(object sender, RoutedEventArgs e)
@@ -562,10 +646,196 @@ namespace AgyAcpBridge
             Button btn = sender as Button;
             if (btn != null && btn.Tag is string modelId && !string.IsNullOrEmpty(modelId))
             {
-                Clipboard.SetText(modelId);
-                AppendLog("[INFO] Model copied to clipboard: " + modelId);
+                CopyWithFeedback(modelId, btn, "Model ID");
             }
         }
+
+        /// <summary>
+        /// Copies text reliably using Win32 clipboard with retry and fallback, then shows visual button/log feedback.
+        /// </summary>
+        private async void CopyWithFeedback(string text, Button sourceButton, string label)
+        {
+            if (string.IsNullOrEmpty(text))
+            {
+                return;
+            }
+
+            string errorDetail;
+            bool copied = TryWriteTextToClipboard(text, out errorDetail);
+            if (!copied)
+            {
+                AppendLog("[WARN] Failed to copy " + label + " to clipboard: " + errorDetail);
+                MessageBox.Show(
+                    "Unable to access the Windows clipboard right now.\nPlease try again or select the text and press Ctrl+C.\n\nDetail: " + errorDetail,
+                    "Clipboard Busy",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Warning);
+                return;
+            }
+
+            AppendLog("[INFO] " + label + " copied to clipboard: " + text);
+
+            if (sourceButton != null)
+            {
+                sourceButton.Content = "Copied!";
+                await Task.Delay(1400);
+                sourceButton.Content = "Copy";
+            }
+        }
+
+        /// <summary>
+        /// Writes Unicode text directly via Win32 clipboard APIs with retries to survive clipboard-viewer locks (e.g. RDP/RustDesk/AnyDesk),
+        /// falling back to Windows Forms Clipboard if needed.
+        /// </summary>
+        private bool TryWriteTextToClipboard(string text, out string errorDetail)
+        {
+            errorDetail = string.Empty;
+
+            if (TryWriteWin32Clipboard(text, out errorDetail))
+            {
+                return true;
+            }
+
+            try
+            {
+                Forms.Clipboard.SetDataObject(text, true, 10, 40);
+                errorDetail = string.Empty;
+                return true;
+            }
+            catch (Exception ex)
+            {
+                if (string.IsNullOrEmpty(errorDetail))
+                {
+                    errorDetail = ex.Message;
+                }
+                else
+                {
+                    errorDetail = errorDetail + "; " + ex.Message;
+                }
+                return false;
+            }
+        }
+
+        private bool TryWriteWin32Clipboard(string text, out string errorDetail)
+        {
+            const uint CfUnicodeText = 13;
+            const uint GmemMoveable = 0x0002;
+            errorDetail = string.Empty;
+
+            IntPtr ownerHandle = IntPtr.Zero;
+            try
+            {
+                ownerHandle = new System.Windows.Interop.WindowInteropHelper(this).Handle;
+            }
+            catch
+            {
+                ownerHandle = IntPtr.Zero;
+            }
+
+            if (ownerHandle == IntPtr.Zero)
+            {
+                errorDetail = "Window handle is not ready.";
+                return false;
+            }
+
+            bool clipboardOpened = false;
+            int lastWin32Error = 0;
+
+            for (int attempt = 0; attempt < 15; attempt++)
+            {
+                if (OpenClipboard(ownerHandle))
+                {
+                    clipboardOpened = true;
+                    break;
+                }
+
+                lastWin32Error = Marshal.GetLastWin32Error();
+                Thread.Sleep(25);
+            }
+
+            if (!clipboardOpened)
+            {
+                errorDetail = "OpenClipboard failed (Win32 error " + lastWin32Error + ").";
+                return false;
+            }
+
+            IntPtr hGlobal = IntPtr.Zero;
+            try
+            {
+                EmptyClipboard();
+
+                byte[] unicodeBytes = Encoding.Unicode.GetBytes(text + "\0");
+                hGlobal = GlobalAlloc(GmemMoveable, (UIntPtr)unicodeBytes.Length);
+                if (hGlobal == IntPtr.Zero)
+                {
+                    errorDetail = "GlobalAlloc failed (Win32 error " + Marshal.GetLastWin32Error() + ").";
+                    return false;
+                }
+
+                IntPtr targetPtr = GlobalLock(hGlobal);
+                if (targetPtr == IntPtr.Zero)
+                {
+                    errorDetail = "GlobalLock failed (Win32 error " + Marshal.GetLastWin32Error() + ").";
+                    GlobalFree(hGlobal);
+                    hGlobal = IntPtr.Zero;
+                    return false;
+                }
+
+                try
+                {
+                    Marshal.Copy(unicodeBytes, 0, targetPtr, unicodeBytes.Length);
+                }
+                finally
+                {
+                    GlobalUnlock(hGlobal);
+                }
+
+                IntPtr setResult = SetClipboardData(CfUnicodeText, hGlobal);
+                if (setResult == IntPtr.Zero)
+                {
+                    errorDetail = "SetClipboardData failed (Win32 error " + Marshal.GetLastWin32Error() + ").";
+                    GlobalFree(hGlobal);
+                    hGlobal = IntPtr.Zero;
+                    return false;
+                }
+
+                // Ownership transferred to the OS upon successful SetClipboardData
+                hGlobal = IntPtr.Zero;
+                return true;
+            }
+            finally
+            {
+                CloseClipboard();
+                if (hGlobal != IntPtr.Zero)
+                {
+                    GlobalFree(hGlobal);
+                }
+            }
+        }
+
+        [DllImport("user32.dll", SetLastError = true)]
+        private static extern bool OpenClipboard(IntPtr hWndNewOwner);
+
+        [DllImport("user32.dll", SetLastError = true)]
+        private static extern bool CloseClipboard();
+
+        [DllImport("user32.dll", SetLastError = true)]
+        private static extern bool EmptyClipboard();
+
+        [DllImport("user32.dll", SetLastError = true)]
+        private static extern IntPtr SetClipboardData(uint uFormat, IntPtr hMem);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern IntPtr GlobalAlloc(uint uFlags, UIntPtr dwBytes);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern IntPtr GlobalLock(IntPtr hMem);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern bool GlobalUnlock(IntPtr hMem);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern IntPtr GlobalFree(IntPtr hMem);
 
         private async void AlertActionButton_Click(object sender, RoutedEventArgs e)
         {
@@ -1478,6 +1748,8 @@ namespace AgyAcpBridge
                 }
             }
 
+            content = InjectHttpCompatPatch(content);
+
             File.WriteAllText(bridgePy, content, new UTF8Encoding(false));
             AppendLog("[OK] bridge.py patched successfully.");
 
@@ -1514,6 +1786,446 @@ namespace AgyAcpBridge
                                "}\n";
             File.WriteAllText(Path.Combine(agentsDir, "hooks.json"), hooksJson, new UTF8Encoding(false));
             AppendLog("[OK] Tool-calling hook configured with Portable Python.");
+        }
+
+        /// <summary>
+        /// Injects HTTP/1.1 keep-alive draining, chunked transfer-encoding support, and Anthropic /v1/messages translation into bridge.py.
+        /// </summary>
+        private static string InjectHttpCompatPatch(string content)
+        {
+            const string startMarker = "# --- AGY GUI HTTP PATCH START ---";
+            const string endMarker = "# --- AGY GUI HTTP PATCH END ---";
+
+            int oldStart = content.IndexOf(startMarker, StringComparison.Ordinal);
+            if (oldStart >= 0)
+            {
+                int oldEnd = content.IndexOf(endMarker, oldStart, StringComparison.Ordinal);
+                if (oldEnd > oldStart)
+                {
+                    int removeEnd = oldEnd + endMarker.Length;
+                    while (removeEnd < content.Length && (content[removeEnd] == '\r' || content[removeEnd] == '\n'))
+                    {
+                        removeEnd++;
+                    }
+                    content = content.Remove(oldStart, removeEnd - oldStart);
+                }
+            }
+
+            const string patchCode = @"# --- AGY GUI HTTP PATCH START ---
+def _agy_patch_http():
+    H = Handler
+
+    def _agy_read_raw_body(self):
+        if getattr(self, ""_agy_body_done"", False):
+            return getattr(self, ""_agy_raw_body"", b"""")
+        self._agy_body_done = True
+        te = (self.headers.get(""Transfer-Encoding"") or """").lower()
+        if ""chunked"" in te:
+            chunks = []
+            while True:
+                line = self.rfile.readline(65536)
+                if not line:
+                    break
+                size_part = line.split(b"";"", 1)[0].strip()
+                if not size_part:
+                    continue
+                chunk_len = int(size_part, 16)
+                if chunk_len <= 0:
+                    while True:
+                        trailer = self.rfile.readline(65536)
+                        if not trailer or trailer in (b""\r\n"", b""\n""):
+                            break
+                    break
+                remaining = chunk_len
+                while remaining > 0:
+                    part = self.rfile.read(remaining)
+                    if not part:
+                        break
+                    chunks.append(part)
+                    remaining -= len(part)
+                self.rfile.readline(16)
+            self._agy_raw_body = b"""".join(chunks)
+            return self._agy_raw_body
+        cl = self.headers.get(""Content-Length"")
+        try:
+            n = int(cl) if cl else 0
+        except Exception:
+            n = 0
+        if n > 0:
+            bufs = []
+            remaining = n
+            while remaining > 0:
+                part = self.rfile.read(remaining)
+                if not part:
+                    break
+                bufs.append(part)
+                remaining -= len(part)
+            self._agy_raw_body = b"""".join(bufs)
+        else:
+            self._agy_raw_body = b""""
+        return self._agy_raw_body
+
+    def _agy_body(self):
+        try:
+            raw = _agy_read_raw_body(self)
+            return json.loads(raw or b""{}"")
+        except Exception:
+            return {}
+
+    def _agy_anthro_to_oai_messages(system_val, messages):
+        out = []
+        if isinstance(system_val, str) and system_val.strip():
+            out.append({""role"": ""system"", ""content"": system_val})
+        elif isinstance(system_val, list):
+            stexts = []
+            for blk in system_val:
+                if isinstance(blk, dict) and blk.get(""type"") == ""text"":
+                    t = blk.get(""text"") or """"
+                    if t:
+                        stexts.append(t)
+                elif isinstance(blk, str) and blk:
+                    stexts.append(blk)
+            if stexts:
+                out.append({""role"": ""system"", ""content"": ""\n\n"".join(stexts)})
+        for m in messages or []:
+            if not isinstance(m, dict):
+                continue
+            role = m.get(""role"") or ""user""
+            c = m.get(""content"")
+            if isinstance(c, str):
+                out.append({""role"": role, ""content"": c})
+                continue
+            if not isinstance(c, list):
+                out.append({""role"": role, ""content"": """"})
+                continue
+            parts = []
+            for blk in c:
+                if not isinstance(blk, dict):
+                    if isinstance(blk, str):
+                        parts.append({""type"": ""text"", ""text"": blk})
+                    continue
+                btype = blk.get(""type"")
+                if btype == ""text"":
+                    parts.append({""type"": ""text"", ""text"": blk.get(""text"") or """"})
+                elif btype == ""image"":
+                    src = blk.get(""source"") or {}
+                    stype = src.get(""type"")
+                    if stype == ""base64"":
+                        mime = src.get(""media_type"") or ""image/png""
+                        data = src.get(""data"") or """"
+                        if data:
+                            parts.append({""type"": ""image_url"", ""image_url"": {""url"": f""data:{mime};base64,{data}""}})
+                    elif stype == ""url"" and src.get(""url""):
+                        parts.append({""type"": ""image_url"", ""image_url"": {""url"": src[""url""]}})
+                elif btype == ""tool_use"":
+                    tid = blk.get(""id"") or ""call_0""
+                    tname = blk.get(""name"") or """"
+                    tinp = blk.get(""input"")
+                    args_str = json.dumps(tinp if tinp is not None else {}, ensure_ascii=False)
+                    tc_obj = {""id"": tid, ""type"": ""function"", ""function"": {""name"": tname, ""arguments"": args_str}}
+                    parts.append({""type"": ""text"", ""text"": ""<tool_call>"" + json.dumps(tc_obj, ensure_ascii=False) + ""</tool_call>""})
+                elif btype == ""tool_result"":
+                    tid = blk.get(""tool_use_id"") or """"
+                    is_err = bool(blk.get(""is_error""))
+                    rc = blk.get(""content"")
+                    rtexts = []
+                    if isinstance(rc, str):
+                        rtexts.append(rc)
+                    elif isinstance(rc, list):
+                        for rb in rc:
+                            if isinstance(rb, dict) and rb.get(""type"") == ""text"":
+                                rtexts.append(rb.get(""text"") or """")
+                            elif isinstance(rb, dict) and rb.get(""type"") == ""image"":
+                                rsrc = rb.get(""source"") or {}
+                                if rsrc.get(""type"") == ""base64"" and rsrc.get(""data""):
+                                    rmime = rsrc.get(""media_type"") or ""image/png""
+                                    parts.append({""type"": ""image_url"", ""image_url"": {""url"": f""data:{rmime};base64,{rsrc['data']}""}})
+                    prefix = f""[tool_result id={tid}"" + ("" is_error=true]"" if is_err else ""]"")
+                    parts.append({""type"": ""text"", ""text"": prefix + (""\n"" + ""\n"".join(rtexts) if rtexts else """")})
+            out.append({""role"": role, ""content"": parts})
+        return out
+
+    def _agy_anthro_to_oai_tools(tools):
+        out = []
+        for t in tools or []:
+            if not isinstance(t, dict) or not t.get(""name""):
+                continue
+            out.append({
+                ""type"": ""function"",
+                ""function"": {
+                    ""name"": t[""name""],
+                    ""description"": t.get(""description"") or """",
+                    ""parameters"": t.get(""input_schema"") or {},
+                },
+            })
+        return out
+
+    def _agy_tool_input_obj(tc):
+        raw_args = ((tc or {}).get(""function"") or {}).get(""arguments"")
+        if isinstance(raw_args, dict):
+            return raw_args
+        if isinstance(raw_args, str) and raw_args.strip():
+            try:
+                parsed = json.loads(raw_args)
+                if isinstance(parsed, dict):
+                    return parsed
+                return {""value"": parsed}
+            except Exception:
+                return {""raw"": raw_args}
+        return {}
+
+    def _agy_anthropic_messages(self):
+        body = self._body()
+        oai_messages = _agy_anthro_to_oai_messages(body.get(""system""), body.get(""messages"") or [])
+        prompt, images = flatten(oai_messages)
+        oai_tools = _agy_anthro_to_oai_tools(body.get(""tools"") or [])
+        max_tokens = body.get(""max_tokens"")
+        stop = body.get(""stop_sequences"")
+        tools_text = tools_prompt(oai_tools, body.get(""tool_choice"")) if oai_tools else """"
+        allowed = {((t or {}).get(""function"") or {}).get(""name"") for t in oai_tools} if oai_tools else None
+        if tools_text:
+            prompt += tools_text
+        raw_model = (body.get(""model"") or """").strip()
+        prefer = None
+        if ""/"" in raw_model:
+            prefer, raw_model = raw_model.split(""/"", 1)
+        stream = bool(body.get(""stream""))
+        mid = ""msg_"" + uuid.uuid4().hex[:24]
+        model = raw_model or ""claude-sonnet-4-6""
+        state = {}
+        gen = None
+        sse_started = False
+
+        def asse(ev, obj):
+            payload = (""event: "" + ev + ""\ndata: "" + json.dumps(obj, ensure_ascii=False) + ""\n\n"").encode(""utf-8"")
+            self.wfile.write(payload)
+            self.wfile.flush()
+
+        def stop_reason_for(finish_val, has_tools):
+            if has_tools:
+                return ""tool_use""
+            if finish_val == ""length"":
+                return ""max_tokens""
+            return ""end_turn""
+
+        try:
+            gen = turn_with_fallback(
+                prompt, model=model, prefer=prefer, state=state,
+                images=images, segments=oai_messages, suffix=tools_text,
+                client_tools=bool(oai_tools))
+            in_tok = max(1, len(prompt) // 4)
+            if not stream:
+                parts, tcalls = [], []
+                for piece in gen:
+                    if isinstance(piece, str):
+                        parts.append(piece)
+                    elif isinstance(piece, dict) and ""__tools__"" in piece:
+                        tcalls = piece[""__tools__""]
+                text = """".join(parts)
+                if oai_tools and not tcalls:
+                    tcalls, text = extract_tool_calls(text, allowed)
+                text, finish = apply_output_limits(text, max_tokens, stop)
+                text = strip_tool_residue(text)
+                content = []
+                if text:
+                    content.append({""type"": ""text"", ""text"": text})
+                for tc in tcalls:
+                    content.append({
+                        ""type"": ""tool_use"",
+                        ""id"": tc.get(""id"") or (""toolu_"" + uuid.uuid4().hex[:16]),
+                        ""name"": tc[""function""][""name""],
+                        ""input"": _agy_tool_input_obj(tc),
+                    })
+                if not content:
+                    content.append({""type"": ""text"", ""text"": """"})
+                out_tok = max(1, len(text) // 4) if text else len(tcalls) * 8
+                return self._json(200, {
+                    ""id"": mid,
+                    ""type"": ""message"",
+                    ""role"": ""assistant"",
+                    ""model"": raw_model or model,
+                    ""content"": content,
+                    ""stop_reason"": stop_reason_for(finish, bool(tcalls)),
+                    ""stop_sequence"": None,
+                    ""usage"": {""input_tokens"": in_tok, ""output_tokens"": out_tok},
+                })
+
+            self.send_response(200)
+            self.send_header(""Content-Type"", ""text/event-stream; charset=utf-8"")
+            self.send_header(""Cache-Control"", ""no-cache"")
+            self.send_header(""Connection"", ""close"")
+            self.end_headers()
+            sse_started = True
+
+            asse(""message_start"", {
+                ""type"": ""message_start"",
+                ""message"": {
+                    ""id"": mid, ""type"": ""message"", ""role"": ""assistant"",
+                    ""model"": raw_model or model, ""content"": [],
+                    ""stop_reason"": None, ""stop_sequence"": None,
+                    ""usage"": {""input_tokens"": in_tok, ""output_tokens"": 0},
+                },
+            })
+
+            tcalls = []
+            out_chars = 0
+            if oai_tools or stop:
+                parts = []
+                for piece in gen:
+                    if isinstance(piece, dict) and ""__tools__"" in piece:
+                        tcalls = piece[""__tools__""]
+                    elif isinstance(piece, str):
+                        parts.append(piece)
+                text = """".join(parts)
+                if oai_tools and not tcalls:
+                    tcalls, text = extract_tool_calls(text, allowed)
+                text, finish = apply_output_limits(text, max_tokens, stop)
+                text = strip_tool_residue(text)
+                idx = 0
+                if text or not tcalls:
+                    asse(""content_block_start"", {""type"": ""content_block_start"", ""index"": idx, ""content_block"": {""type"": ""text"", ""text"": """"}})
+                    if text:
+                        asse(""content_block_delta"", {""type"": ""content_block_delta"", ""index"": idx, ""delta"": {""type"": ""text_delta"", ""text"": text}})
+                        out_chars += len(text)
+                    asse(""content_block_stop"", {""type"": ""content_block_stop"", ""index"": idx})
+                    idx += 1
+                for tc in tcalls:
+                    inp_json = json.dumps(_agy_tool_input_obj(tc), ensure_ascii=False)
+                    asse(""content_block_start"", {
+                        ""type"": ""content_block_start"", ""index"": idx,
+                        ""content_block"": {
+                            ""type"": ""tool_use"",
+                            ""id"": tc.get(""id"") or (""toolu_"" + uuid.uuid4().hex[:16]),
+                            ""name"": tc[""function""][""name""],
+                            ""input"": {},
+                        },
+                    })
+                    asse(""content_block_delta"", {""type"": ""content_block_delta"", ""index"": idx, ""delta"": {""type"": ""input_json_delta"", ""partial_json"": inp_json}})
+                    asse(""content_block_stop"", {""type"": ""content_block_stop"", ""index"": idx})
+                    out_chars += len(inp_json)
+                    idx += 1
+            else:
+                finish = ""stop""
+                char_limit = int(max_tokens) * 4 if max_tokens else None
+                text_started = False
+                for piece in gen:
+                    if isinstance(piece, dict) and ""__tools__"" in piece:
+                        tcalls = piece[""__tools__""]
+                        continue
+                    if not isinstance(piece, str):
+                        continue
+                    piece = strip_tool_residue(piece)
+                    if not piece:
+                        continue
+                    if char_limit is not None and out_chars + len(piece) > char_limit:
+                        piece = piece[:max(0, char_limit - out_chars)]
+                        finish = ""length""
+                    if not text_started:
+                        asse(""content_block_start"", {""type"": ""content_block_start"", ""index"": 0, ""content_block"": {""type"": ""text"", ""text"": """"}})
+                        text_started = True
+                    if piece:
+                        asse(""content_block_delta"", {""type"": ""content_block_delta"", ""index"": 0, ""delta"": {""type"": ""text_delta"", ""text"": piece}})
+                        out_chars += len(piece)
+                    if finish == ""length"":
+                        break
+                if not text_started and not tcalls:
+                    asse(""content_block_start"", {""type"": ""content_block_start"", ""index"": 0, ""content_block"": {""type"": ""text"", ""text"": """"}})
+                    text_started = True
+                idx = 0
+                if text_started:
+                    asse(""content_block_stop"", {""type"": ""content_block_stop"", ""index"": 0})
+                    idx = 1
+                for tc in tcalls:
+                    inp_json = json.dumps(_agy_tool_input_obj(tc), ensure_ascii=False)
+                    asse(""content_block_start"", {
+                        ""type"": ""content_block_start"", ""index"": idx,
+                        ""content_block"": {
+                            ""type"": ""tool_use"",
+                            ""id"": tc.get(""id"") or (""toolu_"" + uuid.uuid4().hex[:16]),
+                            ""name"": tc[""function""][""name""],
+                            ""input"": {},
+                        },
+                    })
+                    asse(""content_block_delta"", {""type"": ""content_block_delta"", ""index"": idx, ""delta"": {""type"": ""input_json_delta"", ""partial_json"": inp_json}})
+                    asse(""content_block_stop"", {""type"": ""content_block_stop"", ""index"": idx})
+                    out_chars += len(inp_json)
+                    idx += 1
+
+            asse(""message_delta"", {
+                ""type"": ""message_delta"",
+                ""delta"": {""stop_reason"": stop_reason_for(finish, bool(tcalls)), ""stop_sequence"": None},
+                ""usage"": {""output_tokens"": max(1, out_chars // 4)},
+            })
+            asse(""message_stop"", {""type"": ""message_stop""})
+        except (BrokenPipeError, ConnectionResetError):
+            log(""client disconnected mid-turn"")
+        except Exception as e:
+            log(f""anthropic turn error: {e}"")
+            try:
+                err_obj = {""type"": ""error"", ""error"": {""type"": ""api_error"", ""message"": str(e)}}
+                if sse_started:
+                    asse(""error"", err_obj)
+                else:
+                    self._json(500, err_obj)
+            except Exception:
+                pass
+        finally:
+            try:
+                if gen is not None:
+                    gen.close()
+            except Exception:
+                pass
+
+    orig_do_get = H.do_GET
+    orig_do_post = H.do_POST
+
+    def _agy_do_get(self):
+        self._agy_body_done = False
+        self._agy_raw_body = b""""
+        p = (self.path or """").split(""?"", 1)[0].rstrip(""/"")
+        if p == ""/models"":
+            q = (""?"" + self.path.split(""?"", 1)[1]) if ""?"" in (self.path or """") else """"
+            self.path = ""/v1/models"" + q
+        return orig_do_get(self)
+
+    def _agy_do_post(self):
+        self._agy_body_done = False
+        self._agy_raw_body = b""""
+        p = (self.path or """").split(""?"", 1)[0].rstrip(""/"")
+        try:
+            if p in (""/v1/messages"", ""/messages""):
+                self._log_req()
+                return self._agy_anthropic_messages()
+            if p == ""/chat/completions"":
+                q = (""?"" + self.path.split(""?"", 1)[1]) if ""?"" in (self.path or """") else """"
+                self.path = ""/v1/chat/completions"" + q
+            return orig_do_post(self)
+        finally:
+            if not getattr(self, ""_agy_body_done"", False):
+                try:
+                    _agy_read_raw_body(self)
+                except Exception:
+                    self.close_connection = True
+
+    H._read_raw_body = _agy_read_raw_body
+    H._body = _agy_body
+    H._agy_anthropic_messages = _agy_anthropic_messages
+    H.do_GET = _agy_do_get
+    H.do_POST = _agy_do_post
+
+_agy_patch_http()
+# --- AGY GUI HTTP PATCH END ---
+";
+
+            string normalizedPatch = patchCode.Replace("\r\n", "\n");
+            const string mainAnchor = "if __name__ == \"__main__\":";
+            int mainIdx = content.IndexOf(mainAnchor, StringComparison.Ordinal);
+            if (mainIdx >= 0)
+            {
+                return content.Insert(mainIdx, normalizedPatch + "\n");
+            }
+
+            return content + "\n" + normalizedPatch;
         }
 
         private sealed class ModelItem
