@@ -1,0 +1,263 @@
+<Window x:Class="AgyAcpBridge.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Antigravity ACP Bridge"
+        Icon="app.ico"
+        Height="748"
+        Width="900"
+        MinHeight="580"
+        MinWidth="760"
+        Background="#F1F5F9"
+        Foreground="#0F172A"
+        WindowStartupLocation="CenterScreen"
+        Loaded="Window_Loaded"
+        Closing="Window_Closing">
+    <Window.Resources>
+        <Style x:Key="ActionButtonStyle" TargetType="Button">
+            <Setter Property="Height" Value="34" />
+            <Setter Property="Padding" Value="14,0" />
+            <Setter Property="FontSize" Value="13" />
+            <Setter Property="FontWeight" Value="Medium" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="RootBorder"
+                                Background="{TemplateBinding Background}"
+                                CornerRadius="6"
+                                Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="RootBorder" Property="Opacity" Value="0.9" />
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="RootBorder" Property="Background" Value="#E2E8F0" />
+                                <Setter Property="Foreground" Value="#94A3B8" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="CopyButtonStyle" TargetType="Button">
+            <Setter Property="Height" Value="28" />
+            <Setter Property="Width" Value="72" />
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="FontWeight" Value="Medium" />
+            <Setter Property="Background" Value="#F1F5F9" />
+            <Setter Property="Foreground" Value="#334155" />
+            <Setter Property="BorderBrush" Value="#CBD5E1" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="RootBorder"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="5">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="RootBorder" Property="Background" Value="#E2E8F0" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="ReadOnlyFieldStyle" TargetType="TextBox">
+            <Setter Property="IsReadOnly" Value="True" />
+            <Setter Property="Background" Value="#F8FAFC" />
+            <Setter Property="Foreground" Value="#0F172A" />
+            <Setter Property="BorderBrush" Value="#CBD5E1" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Padding" Value="8,4" />
+            <Setter Property="Height" Value="28" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
+            <Setter Property="FontSize" Value="12.5" />
+        </Style>
+
+        <Style x:Key="BadgeStyle" TargetType="Border">
+            <Setter Property="CornerRadius" Value="4" />
+            <Setter Property="Padding" Value="8,3" />
+            <Setter Property="Margin" Value="0,0,6,0" />
+            <Setter Property="Background" Value="#F1F5F9" />
+            <Setter Property="BorderBrush" Value="#CBD5E1" />
+            <Setter Property="BorderThickness" Value="1" />
+        </Style>
+    </Window.Resources>
+
+    <DockPanel>
+        <!-- Top Menu Bar -->
+        <Menu DockPanel.Dock="Top" Background="#FFFFFF" Foreground="#0F172A" BorderBrush="#E2E8F0" BorderThickness="0,0,0,1" Padding="4,2">
+            <MenuItem Header="_File">
+                <MenuItem Header="_Start Bridge" Click="StartButton_Click" />
+                <MenuItem Header="S_top Bridge" Click="StopButton_Click" />
+                <MenuItem Header="Open _Admin Panel" Click="OpenAdminButton_Click" />
+                <Separator />
+                <MenuItem Header="_Minimize to Tray" Click="MinimizeToTrayMenu_Click" />
+                <MenuItem Header="E_xit" Click="ExitMenu_Click" />
+            </MenuItem>
+            <MenuItem Header="_Help">
+                <MenuItem Header="Source Code _AGY ACP Bridge" Click="OpenRepoPageMenu_Click" />
+                <MenuItem Header="_About" Click="AboutMenu_Click" />
+            </MenuItem>
+            <MenuItem Header="_Check for Update">
+                <MenuItem Header="_Check for Update" Click="CheckForUpdateMenu_Click" />
+                <MenuItem x:Name="UpdateRepoMenuItem" Header="_Update Repo AGY ACP Bridge" Click="UpdateRepoButton_Click" />
+            </MenuItem>
+        </Menu>
+
+        <Grid Margin="16">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+            </Grid.RowDefinitions>
+
+            <!-- Header & Controls -->
+            <Border Grid.Row="0" Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="8" Padding="16,14" Margin="0,0,0,12">
+                <StackPanel>
+                    <DockPanel LastChildFill="False">
+                        <StackPanel DockPanel.Dock="Left" VerticalAlignment="Center">
+                            <TextBlock Text="Antigravity ACP Bridge" FontSize="18" FontWeight="SemiBold" Foreground="#0F172A" />
+                            <TextBlock x:Name="StatusText" Text="Status: Preparing..." FontSize="12.5" Foreground="#475569" Margin="0,4,0,0" />
+                        </StackPanel>
+
+                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                            <Button x:Name="StartButton" Content="Start" Width="80" Margin="0,0,8,0"
+                                    Background="#2563EB" Foreground="#FFFFFF" Style="{StaticResource ActionButtonStyle}"
+                                    Click="StartButton_Click" />
+                            <Button x:Name="StopButton" Content="Stop" Width="80" Margin="0,0,8,0"
+                                    Background="#DC2626" Foreground="#FFFFFF" Style="{StaticResource ActionButtonStyle}"
+                                    IsEnabled="False" Click="StopButton_Click" />
+                            <Button x:Name="OpenAdminButton" Content="Open Admin" Width="104"
+                                    Background="#334155" Foreground="#FFFFFF" Style="{StaticResource ActionButtonStyle}"
+                                    IsEnabled="False" Click="OpenAdminButton_Click" />
+                        </StackPanel>
+                    </DockPanel>
+
+                    <!-- Environment Check Badges -->
+                    <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+                        <Border x:Name="GitBadge" Style="{StaticResource BadgeStyle}">
+                            <TextBlock x:Name="GitBadgeText" Text="Portable Git: Checking..." FontSize="11.5" Foreground="#475569" />
+                        </Border>
+                        <Border x:Name="PythonBadge" Style="{StaticResource BadgeStyle}">
+                            <TextBlock x:Name="PythonBadgeText" Text="Portable Python: Checking..." FontSize="11.5" Foreground="#475569" />
+                        </Border>
+                        <Border x:Name="AgyBadge" Style="{StaticResource BadgeStyle}">
+                            <TextBlock x:Name="AgyBadgeText" Text="Antigravity CLI: Checking..." FontSize="11.5" Foreground="#475569" />
+                        </Border>
+                        <Border x:Name="LoginBadge" Style="{StaticResource BadgeStyle}">
+                            <TextBlock x:Name="LoginBadgeText" Text="Login Session: Checking..." FontSize="11.5" Foreground="#475569" />
+                        </Border>
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+
+            <!-- Actionable Alert Banner -->
+            <Border Grid.Row="1" x:Name="AlertBanner" Visibility="Collapsed"
+                    Background="#FEF2F2" BorderBrush="#FECACA" BorderThickness="1" CornerRadius="8"
+                    Padding="14,12" Margin="0,0,0,12">
+                <DockPanel LastChildFill="True">
+                    <Button x:Name="AlertActionButton" DockPanel.Dock="Right" Content="Action"
+                            Margin="12,0,0,0" Padding="14,0" Height="32"
+                            Background="#DC2626" Foreground="#FFFFFF" Style="{StaticResource ActionButtonStyle}"
+                            Visibility="Collapsed" Click="AlertActionButton_Click" />
+                    <StackPanel VerticalAlignment="Center">
+                        <TextBlock x:Name="AlertTitleText" Text="Attention" FontSize="13.5" FontWeight="SemiBold" Foreground="#991B1B" />
+                        <TextBlock x:Name="AlertMessageText" Text="" FontSize="12.5" Foreground="#7F1D1D" TextWrapping="Wrap" Margin="0,3,0,0" />
+                    </StackPanel>
+                </DockPanel>
+            </Border>
+
+            <!-- Connection Info & Models -->
+            <Border Grid.Row="2" Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="8" Padding="16,14" Margin="0,0,0,12">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="130" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="82" />
+                    </Grid.ColumnDefinitions>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="34" />
+                        <RowDefinition Height="34" />
+                        <RowDefinition Height="34" />
+                        <RowDefinition Height="34" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+
+                    <TextBlock Grid.Row="0" Grid.Column="0" Text="OpenAI Base URL" VerticalAlignment="Center" Foreground="#475569" FontWeight="Medium" />
+                    <TextBox Grid.Row="0" Grid.Column="1" x:Name="BaseUrlBox" Text="http://127.0.0.1:20130/v1"
+                             Style="{StaticResource ReadOnlyFieldStyle}" Margin="0,0,8,0" />
+                    <Button Grid.Row="0" Grid.Column="2" Content="Copy" Style="{StaticResource CopyButtonStyle}" Click="CopyBaseUrl_Click" />
+
+                    <TextBlock Grid.Row="1" Grid.Column="0" Text="API Type" VerticalAlignment="Center" Foreground="#475569" FontWeight="Medium" />
+                    <TextBox Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="2" Text="OpenAI Compatible (Chat Completions)"
+                             Style="{StaticResource ReadOnlyFieldStyle}" />
+
+                    <TextBlock Grid.Row="2" Grid.Column="0" Text="API Key" VerticalAlignment="Center" Foreground="#475569" FontWeight="Medium" />
+                    <TextBox Grid.Row="2" Grid.Column="1" Grid.ColumnSpan="2" Text="any (enter any non-empty value, e.g. sk-local)"
+                             Style="{StaticResource ReadOnlyFieldStyle}" />
+
+                    <TextBlock Grid.Row="3" Grid.Column="0" Text="Admin Panel" VerticalAlignment="Center" Foreground="#475569" FontWeight="Medium" />
+                    <TextBox Grid.Row="3" Grid.Column="1" x:Name="AdminUrlBox" Text="http://127.0.0.1:20130/admin?t=admin123"
+                             Style="{StaticResource ReadOnlyFieldStyle}" Margin="0,0,8,0" />
+                    <Button Grid.Row="3" Grid.Column="2" Content="Copy" Style="{StaticResource CopyButtonStyle}" Click="CopyAdminUrl_Click" />
+
+                    <TextBlock Grid.Row="4" Grid.Column="0" Text="Available Models" VerticalAlignment="Top" Foreground="#475569" FontWeight="Medium" Margin="0,10,0,0" />
+                    <Border Grid.Row="4" Grid.Column="1" Grid.ColumnSpan="2" Background="#F8FAFC" BorderBrush="#CBD5E1" BorderThickness="1"
+                            CornerRadius="6" Padding="8,6" Margin="0,6,0,0" MaxHeight="138">
+                        <ScrollViewer VerticalScrollBarVisibility="Auto">
+                            <ItemsControl x:Name="ModelsList">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Border Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="5" Padding="10,5" Margin="0,0,0,4">
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="230" />
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Grid.Column="0" Text="{Binding Id}" FontFamily="Consolas" FontSize="12.5"
+                                                           FontWeight="SemiBold" Foreground="#0F172A" VerticalAlignment="Center" />
+                                                <TextBlock Grid.Column="1" Text="{Binding DisplayName}" FontSize="12.5"
+                                                           Foreground="#64748B" VerticalAlignment="Center" Margin="8,0" />
+                                                <Button Grid.Column="2" Content="Copy" Tag="{Binding Id}" Width="64" Height="24"
+                                                        Style="{StaticResource CopyButtonStyle}" Click="CopyModelId_Click" />
+                                            </Grid>
+                                        </Border>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </ScrollViewer>
+                    </Border>
+                </Grid>
+            </Border>
+
+            <!-- Live Logs -->
+            <Border Grid.Row="3" Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="8" Padding="14,12">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+                    <TextBlock Grid.Row="0" Text="Bridge Logs" FontWeight="SemiBold" Foreground="#475569" Margin="0,0,0,8" />
+                    <TextBox Grid.Row="1" x:Name="LogBox" IsReadOnly="True" TextWrapping="Wrap"
+                             VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto"
+                             Background="#F8FAFC" Foreground="#1E293B" BorderBrush="#E2E8F0" BorderThickness="1"
+                             Padding="8" FontFamily="Consolas" FontSize="12" />
+                </Grid>
+            </Border>
+        </Grid>
+    </DockPanel>
+</Window>

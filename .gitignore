@@ -1,0 +1,14 @@
+# Build outputs
+src/bin/
+src/obj/
+publish/
+
+# IDE / User files
+.vs/
+*.user
+*.suo
+*.cache
+
+# Auto-downloaded portable runtimes & cloned bridge repo
+src/portable/
+src/app/
