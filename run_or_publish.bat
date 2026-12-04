@@ -4,15 +4,21 @@ setlocal EnableExtensions
 cd /d "%~dp0"
 if errorlevel 1 goto :err_cd
 
+REM --- Read version dynamically from src\AgyAcpBridge.csproj ---
+set "APP_VERSION=0.0.0"
+for /f "usebackq delims=" %%V in (`powershell -NoProfile -ExecutionPolicy Bypass -Command "([xml](Get-Content 'src\AgyAcpBridge.csproj')).Project.PropertyGroup.Version | Where-Object { $_ } | Select-Object -First 1"`) do (
+    set "APP_VERSION=%%V"
+)
+
 :menu
 cls
 echo ============================================================
-echo   Antigravity ACP Bridge v0.1.1 - Build ^& Launcher
+echo   Antigravity ACP Bridge v%APP_VERSION% - Build ^& Launcher
 echo ============================================================
 echo.
 echo   [1] Run     - Build and launch application
 echo   [2] Publish - Build Release + create NSIS installer
-echo                 ^(Output: publish\setupAgyAcpBridge_x86.exe^)
+echo                 ^(Output: publish\setupAgyAcpBridge_v%APP_VERSION%_x86.exe^)
 echo   [3] Exit
 echo.
 set "CHOICE="
@@ -80,15 +86,15 @@ goto :err_no_nsis
 
 :run_nsis
 echo [OK] Using NSIS: %MAKENSIS%
-"%MAKENSIS%" "installer.nsi"
+"%MAKENSIS%" /DPRODUCT_VERSION="%APP_VERSION%" "installer.nsi"
 if errorlevel 1 goto :err_nsis
 
-if not exist "publish\setupAgyAcpBridge_x86.exe" goto :err_installer_missing
+if not exist "publish\setupAgyAcpBridge_v%APP_VERSION%_x86.exe" goto :err_installer_missing
 
 echo.
 echo ============================================================
 echo   PUBLISH SUCCEEDED!
-echo   Installer: %~dp0publish\setupAgyAcpBridge_x86.exe
+echo   Installer: %~dp0publish\setupAgyAcpBridge_v%APP_VERSION%_x86.exe
 echo ============================================================
 goto :end_ok
 
@@ -139,7 +145,7 @@ echo [ERROR] NSIS installer compilation failed.
 goto :end_fail
 
 :err_installer_missing
-echo [ERROR] Output file "publish\setupAgyAcpBridge_x86.exe" was not found after build.
+echo [ERROR] Output file "publish\setupAgyAcpBridge_v%APP_VERSION%_x86.exe" was not found after build.
 goto :end_fail
 
 :end_ok

@@ -6,7 +6,7 @@
     <UseWPF>true</UseWPF>
     <AssemblyName>AgyAcpBridge</AssemblyName>
     <RootNamespace>AgyAcpBridge</RootNamespace>
-    <Version>0.1.1</Version>
+    <Version>0.3.5</Version>
     <ApplicationIcon>app.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <LangVersion>latest</LangVersion>

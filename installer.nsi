@@ -4,14 +4,16 @@
 !include "MUI2.nsh"
 
 !define PRODUCT_NAME "Antigravity ACP Bridge"
-!define PRODUCT_VERSION "0.1.1"
+!ifndef PRODUCT_VERSION
+  !define PRODUCT_VERSION "0.3.5"
+!endif
 !define PRODUCT_PUBLISHER "AgyAcpBridge"
 !define PRODUCT_EXE "AgyAcpBridge.exe"
 !define PRODUCT_UNINST_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\AgyAcpBridge"
 !define SOURCE_DIR "src\bin\Release\net472"
 
 Name "${PRODUCT_NAME} ${PRODUCT_VERSION}"
-OutFile "publish\setupAgyAcpBridge_x86.exe"
+OutFile "publish\setupAgyAcpBridge_v${PRODUCT_VERSION}_x86.exe"
 InstallDir "$PROGRAMFILES\Antigravity ACP Bridge"
 InstallDirRegKey HKLM "Software\AgyAcpBridge" "Install_Dir"
 RequestExecutionLevel admin
@@ -77,16 +79,17 @@ Section "MainSection" SEC01
     WriteUninstaller "$INSTDIR\uninstall.exe"
 
     ; Start Menu & Desktop Shortcuts
-    CreateDirectory "$SMPROGRAMS\Ismail Lowkey"
-    CreateShortCut "$SMPROGRAMS\Ismail Lowkey\AGY AP Bridge GUI.lnk" "$INSTDIR\${PRODUCT_EXE}"
-    CreateShortCut "$SMPROGRAMS\Ismail Lowkey\$(DESC_SHORTCUT_UNINST).lnk" "$INSTDIR\uninstall.exe"
+    CreateDirectory "$SMPROGRAMS\Ismail Lowkey\AGY AP Bridge GUI"
+    CreateShortCut "$SMPROGRAMS\Ismail Lowkey\AGY AP Bridge GUI\AGY AP Bridge GUI.lnk" "$INSTDIR\${PRODUCT_EXE}"
+    CreateShortCut "$SMPROGRAMS\Ismail Lowkey\AGY AP Bridge GUI\$(DESC_SHORTCUT_UNINST).lnk" "$INSTDIR\uninstall.exe"
     CreateShortCut "$DESKTOP\AGY AP Bridge GUI.lnk" "$INSTDIR\${PRODUCT_EXE}"
 SectionEnd
 
 Section "Uninstall"
     Delete "$DESKTOP\AGY AP Bridge GUI.lnk"
-    Delete "$SMPROGRAMS\Ismail Lowkey\AGY AP Bridge GUI.lnk"
-    Delete "$SMPROGRAMS\Ismail Lowkey\$(DESC_SHORTCUT_UNINST).lnk"
+    Delete "$SMPROGRAMS\Ismail Lowkey\AGY AP Bridge GUI\AGY AP Bridge GUI.lnk"
+    Delete "$SMPROGRAMS\Ismail Lowkey\AGY AP Bridge GUI\$(DESC_SHORTCUT_UNINST).lnk"
+    RMDir "$SMPROGRAMS\Ismail Lowkey\AGY AP Bridge GUI"
     RMDir "$SMPROGRAMS\Ismail Lowkey"
 
     RMDir /r "$INSTDIR"
