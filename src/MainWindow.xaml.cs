@@ -1061,6 +1061,40 @@ namespace AgyAcpBridge
                 });
             }
 
+            // Synchronize header status and alert banner with the latest environment state
+            if (!agyExists)
+            {
+                if (!_isStartingOrRunning)
+                {
+                    SetStatus("Status: Antigravity CLI (agy.exe) not installed", Brushes.Crimson);
+                    ShowAlert(
+                        "Antigravity CLI (agy.exe) Not Installed",
+                        "This application requires the official Google Antigravity CLI. Click Install Antigravity CLI to install it via PowerShell, sign in, and then click Start.",
+                        AlertActionKind.InstallAgy,
+                        "Install Antigravity CLI");
+                }
+            }
+            else if (!loggedIn)
+            {
+                if (!_isStartingOrRunning)
+                {
+                    SetStatus("Status: Antigravity CLI not signed in", Brushes.Crimson);
+                    ShowAlert(
+                        "Antigravity CLI Not Signed In",
+                        "agy.exe is installed, but no active login session was found. Click Login agy to sign in with your Google account, close the sign-in terminal, and click Start.",
+                        AlertActionKind.LoginAgy,
+                        "Login agy");
+                }
+            }
+            else if (gitExists && pythonExists)
+            {
+                HideAlert();
+                if (!_isStartingOrRunning)
+                {
+                    SetStatus("Status: Ready", Brushes.ForestGreen);
+                }
+            }
+
             if (gitExists && Directory.Exists(Path.Combine(_bridgeDir, ".git")))
             {
                 (bool repoOk, string localHash, string remoteHash) = await Task.Run(() => CheckRepoHashes(_gitExe));
@@ -1753,7 +1787,7 @@ namespace AgyAcpBridge
             File.WriteAllText(bridgePy, content, new UTF8Encoding(false));
             AppendLog("[OK] bridge.py patched successfully.");
 
-            string workDir = Path.Combine(_bridgeDir, "work");
+            string workDir = GetBridgeWorkDir();
             string agentsDir = Path.Combine(workDir, ".agents");
             Directory.CreateDirectory(agentsDir);
 
@@ -2213,6 +2247,52 @@ def _agy_patch_http():
     H.do_GET = _agy_do_get
     H.do_POST = _agy_do_post
 
+    import sys
+
+    def _agy_read_stderr(self):
+        try:
+            for line in self.proc.stderr:
+                line = line.rstrip()
+                if line and not line.startswith((""I0"", ""W0"")):
+                    log(f""[{self.profile} stderr] {line[:240]}"")
+        except Exception:
+            pass
+
+    _orig_rpc = AgyWorker.rpc
+    def _agy_rpc(self, method, params, timeout=120):
+        try:
+            return _orig_rpc(self, method, params, timeout=timeout)
+        except TimeoutError:
+            if method in (""initialize"", ""session/new""):
+                if os.name == ""nt"" and not getattr(AgyWorker, ""_agy_no_sandbox"", False):
+                    AgyWorker._agy_no_sandbox = True
+                    log(f""[{self.profile}] {method} timed out in sandbox mode; will retry without --sandbox"")
+                try:
+                    if self.proc is not None and self.proc.poll() is None:
+                        self.proc.kill()
+                except Exception:
+                    pass
+            raise
+
+    _orig_patch_popen = subprocess.Popen
+    def _agy_sandbox_popen(cmd, *a, **kw):
+        if os.name == ""nt"" and getattr(AgyWorker, ""_agy_no_sandbox"", False) and isinstance(cmd, (list, tuple)):
+            if ""acp"" in cmd and ""--sandbox"" in cmd:
+                cmd = [arg for arg in cmd if arg != ""--sandbox""]
+        return _orig_patch_popen(cmd, *a, **kw)
+
+    _orig_handle_error = ThreadingHTTPServer.handle_error
+    def _agy_handle_error(self, request, client_address):
+        exc = sys.exc_info()[1]
+        if isinstance(exc, (ConnectionResetError, BrokenPipeError, ConnectionAbortedError, TimeoutError)):
+            return
+        return _orig_handle_error(self, request, client_address)
+
+    AgyWorker._read_stderr = _agy_read_stderr
+    AgyWorker.rpc = _agy_rpc
+    subprocess.Popen = _agy_sandbox_popen
+    ThreadingHTTPServer.handle_error = _agy_handle_error
+
 _agy_patch_http()
 # --- AGY GUI HTTP PATCH END ---
 ";
@@ -2305,13 +2385,20 @@ _agy_patch_http()
             return items;
         }
 
+        private string GetBridgeWorkDir()
+        {
+            string localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            return Path.Combine(localAppData, "AgyAcpBridge", "work");
+        }
+
         private void LaunchBridgeProcess(string pythonExe, string agyExe)
         {
             KillListenersOnPort(BridgePort);
 
             string userProfile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
             string profilesDir = Path.Combine(userProfile, ".agy-profiles");
-            string workDir = Path.Combine(_bridgeDir, "work");
+            string workDir = GetBridgeWorkDir();
+            Directory.CreateDirectory(workDir);
             Directory.CreateDirectory(profilesDir);
 
             ProcessStartInfo psi = new ProcessStartInfo

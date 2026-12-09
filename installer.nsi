@@ -6,7 +6,7 @@
 
 !define PRODUCT_NAME "Antigravity ACP Bridge"
 !ifndef PRODUCT_VERSION
-  !define PRODUCT_VERSION "0.3.7"
+  !define PRODUCT_VERSION "0.3.9"
 !endif
 !define PRODUCT_PUBLISHER "Ismail Lowkey"
 !define PRODUCT_EXE "AgyAcpBridge.exe"
@@ -15,8 +15,8 @@
 
 Name "${PRODUCT_NAME} ${PRODUCT_VERSION}"
 OutFile "publish\setupAgyAcpBridge_v${PRODUCT_VERSION}_x86.exe"
-InstallDir "$PROGRAMFILES\Antigravity ACP Bridge"
-InstallDirRegKey HKLM "Software\AgyAcpBridge" "Install_Dir"
+InstallDir "$LOCALAPPDATA\Programs\Antigravity ACP Bridge"
+InstallDirRegKey HKCU "Software\AgyAcpBridge" "Install_Dir"
 RequestExecutionLevel admin
 SetCompressor /SOLID lzma
 
@@ -25,7 +25,7 @@ SetCompressor /SOLID lzma
 !define MUI_UNICON "src\app.ico"
 !define MUI_LANGDLL_ALLLANGUAGES
 !define MUI_LANGDLL_ALWAYSSHOW
-!define MUI_LANGDLL_REGISTRY_ROOT "HKLM"
+!define MUI_LANGDLL_REGISTRY_ROOT "HKCU"
 !define MUI_LANGDLL_REGISTRY_KEY "Software\AgyAcpBridge"
 !define MUI_LANGDLL_REGISTRY_VALUENAME "Installer Language"
 !define MUI_ABORTWARNING
@@ -90,20 +90,48 @@ Function un.onInit
 FunctionEnd
 
 Section "MainSection" SEC01
+    ; Terminate any running app or bundled Python processes before upgrading/cleaning old install
+    nsExec::Exec '"$SYSDIR\taskkill.exe" /F /T /IM "${PRODUCT_EXE}"'
+    Pop $0
+    ReadRegStr $R0 HKLM "Software\AgyAcpBridge" "Install_Dir"
+    nsExec::Exec `powershell.exe -NoProfile -WindowStyle Hidden -Command "$$targets = @('$INSTDIR', '$R0', '$PROGRAMFILES\Antigravity ACP Bridge', '$PROGRAMFILES64\Antigravity ACP Bridge') | Where-Object { $$_ }; Get-CimInstance Win32_Process | Where-Object { $$_.Name -eq 'python.exe' -and $$_.ExecutablePath } | ForEach-Object { $$ep = $$_.ExecutablePath; if ($$targets | Where-Object { $$ep.StartsWith($$_, [System.StringComparison]::OrdinalIgnoreCase) }) { Stop-Process -Id $$_.ProcessId -Force -ErrorAction SilentlyContinue } }"`
+    Pop $0
+    Sleep 400
+
+    ; Remove legacy Program Files installation folder and HKLM uninstall entries on upgrade
+    ${If} $R0 != ""
+    ${AndIf} $R0 != $INSTDIR
+        ${If} ${FileExists} "$R0\*.*"
+            RMDir /r "$R0"
+        ${EndIf}
+    ${EndIf}
+    ${If} "$PROGRAMFILES\Antigravity ACP Bridge" != $INSTDIR
+        ${If} ${FileExists} "$PROGRAMFILES\Antigravity ACP Bridge\*.*"
+            RMDir /r "$PROGRAMFILES\Antigravity ACP Bridge"
+        ${EndIf}
+    ${EndIf}
+    ${If} "$PROGRAMFILES64\Antigravity ACP Bridge" != $INSTDIR
+        ${If} ${FileExists} "$PROGRAMFILES64\Antigravity ACP Bridge\*.*"
+            RMDir /r "$PROGRAMFILES64\Antigravity ACP Bridge"
+        ${EndIf}
+    ${EndIf}
+    DeleteRegKey HKLM "${PRODUCT_UNINST_KEY}"
+    DeleteRegKey HKLM "Software\AgyAcpBridge"
+
     SetOutPath "$INSTDIR"
 
     ; Copy all build output files including bundled portable git & python
     File /r "${SOURCE_DIR}\*.*"
 
-    ; Store installation path and uninstaller
-    WriteRegStr HKLM "Software\AgyAcpBridge" "Install_Dir" "$INSTDIR"
-    WriteRegStr HKLM "${PRODUCT_UNINST_KEY}" "DisplayName" "${PRODUCT_NAME}"
-    WriteRegStr HKLM "${PRODUCT_UNINST_KEY}" "DisplayVersion" "${PRODUCT_VERSION}"
-    WriteRegStr HKLM "${PRODUCT_UNINST_KEY}" "Publisher" "${PRODUCT_PUBLISHER}"
-    WriteRegStr HKLM "${PRODUCT_UNINST_KEY}" "UninstallString" '"$INSTDIR\uninstall.exe"'
-    WriteRegStr HKLM "${PRODUCT_UNINST_KEY}" "DisplayIcon" "$INSTDIR\${PRODUCT_EXE}"
-    WriteRegDWORD HKLM "${PRODUCT_UNINST_KEY}" "NoModify" 1
-    WriteRegDWORD HKLM "${PRODUCT_UNINST_KEY}" "NoRepair" 1
+    ; Store per-user installation path and uninstaller
+    WriteRegStr HKCU "Software\AgyAcpBridge" "Install_Dir" "$INSTDIR"
+    WriteRegStr HKCU "${PRODUCT_UNINST_KEY}" "DisplayName" "${PRODUCT_NAME}"
+    WriteRegStr HKCU "${PRODUCT_UNINST_KEY}" "DisplayVersion" "${PRODUCT_VERSION}"
+    WriteRegStr HKCU "${PRODUCT_UNINST_KEY}" "Publisher" "${PRODUCT_PUBLISHER}"
+    WriteRegStr HKCU "${PRODUCT_UNINST_KEY}" "UninstallString" '"$INSTDIR\uninstall.exe"'
+    WriteRegStr HKCU "${PRODUCT_UNINST_KEY}" "DisplayIcon" "$INSTDIR\${PRODUCT_EXE}"
+    WriteRegDWORD HKCU "${PRODUCT_UNINST_KEY}" "NoModify" 1
+    WriteRegDWORD HKCU "${PRODUCT_UNINST_KEY}" "NoRepair" 1
 
     WriteUninstaller "$INSTDIR\uninstall.exe"
 
@@ -130,6 +158,8 @@ Section "Uninstall"
 
     RMDir /r "$INSTDIR"
 
+    DeleteRegKey HKCU "${PRODUCT_UNINST_KEY}"
+    DeleteRegKey HKCU "Software\AgyAcpBridge"
     DeleteRegKey HKLM "${PRODUCT_UNINST_KEY}"
     DeleteRegKey HKLM "Software\AgyAcpBridge"
 SectionEnd
