@@ -6,7 +6,7 @@
 
 !define PRODUCT_NAME "Antigravity ACP Bridge"
 !ifndef PRODUCT_VERSION
-  !define PRODUCT_VERSION "0.3.9"
+  !define PRODUCT_VERSION "0.3.10"
 !endif
 !define PRODUCT_PUBLISHER "Ismail Lowkey"
 !define PRODUCT_EXE "AgyAcpBridge.exe"

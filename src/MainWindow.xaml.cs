@@ -2276,10 +2276,26 @@ def _agy_patch_http():
 
     _orig_patch_popen = subprocess.Popen
     def _agy_sandbox_popen(cmd, *a, **kw):
+        if kw.get(""text"") or kw.get(""universal_newlines""):
+            kw.setdefault(""encoding"", ""utf-8"")
+            kw.setdefault(""errors"", ""replace"")
         if os.name == ""nt"" and getattr(AgyWorker, ""_agy_no_sandbox"", False) and isinstance(cmd, (list, tuple)):
             if ""acp"" in cmd and ""--sandbox"" in cmd:
                 cmd = [arg for arg in cmd if arg != ""--sandbox""]
         return _orig_patch_popen(cmd, *a, **kw)
+
+    _orig_read_stdout = AgyWorker._read_stdout
+    def _agy_read_stdout(self):
+        try:
+            _orig_read_stdout(self)
+        except Exception as e:
+            log(f""[{self.profile} stdout] reader stopped: {e}"")
+        finally:
+            try:
+                if self.proc is not None and self.proc.poll() is None:
+                    self.proc.kill()
+            except Exception:
+                pass
 
     _orig_handle_error = ThreadingHTTPServer.handle_error
     def _agy_handle_error(self, request, client_address):
@@ -2288,6 +2304,7 @@ def _agy_patch_http():
             return
         return _orig_handle_error(self, request, client_address)
 
+    AgyWorker._read_stdout = _agy_read_stdout
     AgyWorker._read_stderr = _agy_read_stderr
     AgyWorker.rpc = _agy_rpc
     subprocess.Popen = _agy_sandbox_popen
@@ -2409,10 +2426,14 @@ _agy_patch_http()
                 UseShellExecute = false,
                 CreateNoWindow = true,
                 RedirectStandardOutput = true,
-                RedirectStandardError = true
+                RedirectStandardError = true,
+                StandardOutputEncoding = Encoding.UTF8,
+                StandardErrorEncoding = Encoding.UTF8
             };
 
             psi.EnvironmentVariables["PYTHONUNBUFFERED"] = "1";
+            psi.EnvironmentVariables["PYTHONUTF8"] = "1";
+            psi.EnvironmentVariables["PYTHONIOENCODING"] = "utf-8:replace";
             psi.EnvironmentVariables["AGY_BIN"] = agyExe;
             psi.EnvironmentVariables["AGY_APPDATA_ROOT"] = Path.Combine(userProfile, ".gemini");
             psi.EnvironmentVariables["AGY_PROFILES_DIR"] = profilesDir;
